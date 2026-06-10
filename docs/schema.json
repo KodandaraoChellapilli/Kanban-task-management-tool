@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ProjectManagementMvpData",
+  "type": "object",
+  "required": ["users", "boards", "columns", "cards"],
+  "properties": {
+    "users": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "username"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 1 },
+          "username": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "boards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "userId", "name"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 1 },
+          "userId": { "type": "integer", "minimum": 1 },
+          "name": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "boardId", "title", "position"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "boardId": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string", "minLength": 1 },
+          "position": { "type": "integer", "minimum": 0 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "cards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "boardId", "columnId", "title", "details", "position"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "boardId": { "type": "integer", "minimum": 1 },
+          "columnId": { "type": "string", "minLength": 1 },
+          "title": { "type": "string", "minLength": 1 },
+          "details": { "type": "string" },
+          "position": { "type": "integer", "minimum": 0 }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

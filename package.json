@@ -1,0 +1,19 @@
+{
+  "name": "second-project",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install && npm --prefix frontend install",
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "start": "npm --prefix frontend run start",
+    "build:frontend:static": "npm --prefix frontend run build",
+    "backend:run": "python -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000",
+    "docker:build": "docker compose build",
+    "docker:start": "docker compose up --build -d",
+    "docker:stop": "docker compose down",
+    "lint": "npm --prefix frontend run lint",
+    "typecheck": "npm --prefix frontend run typecheck",
+    "test:unit": "npm --prefix frontend run test:unit",
+    "test:e2e": "npm --prefix frontend run test:e2e"
+  }
+}
