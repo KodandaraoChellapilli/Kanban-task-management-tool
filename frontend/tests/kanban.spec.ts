@@ -130,56 +130,33 @@ test("kanban MVP flows", async ({ page, request }) => {
   await expect(reviewColumn.getByText("Define Kanban palette")).toBeVisible();
 });
 
-test("ai sidebar preview and apply flow", async ({ page, request }) => {
+test("ai insights are read-only and show board analysis", async ({ page, request }) => {
   await resetBoard(request);
-
-  const proposedBoard = {
-    ...baselineBoard,
-    columns: {
-      ...baselineBoard.columns,
-      backlog: {
-        ...baselineBoard.columns.backlog,
-        title: "AI Backlog",
-      },
-    },
-  };
 
   await page.route("**/api/ai/board", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        response: "I renamed Backlog to AI Backlog. Preview before applying.",
-        proposedBoardUpdate: proposedBoard,
-      }),
-    });
-  });
-
-  await page.route("**/api/ai/board/apply", async (route) => {
-    const requestBody = route.request().postDataJSON() as { boardUpdate: unknown };
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        ok: true,
-        board: requestBody.boardUpdate,
+        response: "The backlog is healthy, but the review column is overloaded. Consider moving one task to In Progress.",
+        insights: {
+          priorityRecommendation: "Review the oldest task in the Review column first.",
+          blockedTaskCount: "2 tasks appear blocked in Review.",
+          riskSummary: "Tasks in Review are at risk of slipping this sprint.",
+        },
       }),
     });
   });
 
   await loginViaUi(page);
 
-  await page.getByPlaceholder("Ask AI to update the board...").fill("Rename backlog to AI Backlog.");
+  await page.getByRole("button", { name: "AI Insights" }).click();
+  await page.getByPlaceholder("Ask AI about board status...").fill("Which tasks appear blocked?");
   await page.getByRole("button", { name: "Send" }).click();
 
-  await expect(page.getByText("I renamed Backlog to AI Backlog. Preview before applying.")).toBeVisible();
-  await expect(page.getByText("Suggested board update ready")).toBeVisible();
-
-  await page.getByRole("button", { name: "Hide preview" }).click();
-  await page.getByRole("button", { name: "Preview update" }).click();
-  await expect(page.locator(".ai-preview-json")).toContainText("AI Backlog");
-
-  await page.getByRole("button", { name: "Apply suggested update" }).click();
-  await expect(page.getByTestId("column-title-backlog")).toHaveText("AI Backlog");
+  await expect(page.getByText("The backlog is healthy, but the review column is overloaded. Consider moving one task to In Progress.")).toBeVisible();
+  await expect(page.locator(".ai-insights").getByRole("heading", { name: "AI Insights" })).toBeVisible();
+  await expect(page.getByText("Priority Recommendation:")).toBeVisible();
+  await expect(page.getByText("Review the oldest task in the Review column first.")).toBeVisible();
 });
 

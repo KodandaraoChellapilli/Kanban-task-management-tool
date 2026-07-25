@@ -18,6 +18,7 @@ function buildCardId() {
 export default function Home() {
   const [authState, setAuthState] = useState<"loading" | "authorized" | "unauthorized">("loading");
   const [boardState, setBoardState] = useState<"loading" | "ready">("loading");
+  const [isAiOpen, setIsAiOpen] = useState(false);
   const [syncMessage, setSyncMessage] = useState("Loading saved board...");
   const [state, dispatch] = useReducer(boardReducer, undefined, createInitialBoardState);
   const stateRef = useRef(state);
@@ -161,9 +162,14 @@ export default function Home() {
           <p>Simple project tracking with beautiful defaults and fast card movement.</p>
           <p className="sync-status">{syncMessage}</p>
         </div>
-        <button className="ghost-action" type="button" onClick={handleLogout}>
-          Sign out
-        </button>
+        <div className="page-header-actions">
+          <button className="ghost-action" type="button" onClick={() => setIsAiOpen(true)}>
+            AI Insights
+          </button>
+          <button className="ghost-action" type="button" onClick={handleLogout}>
+            Sign out
+          </button>
+        </div>
       </header>
 
       <div className="workspace-layout">
@@ -192,14 +198,9 @@ export default function Home() {
             }}
           />
         </section>
-
-        <ChatSidebar
-          onApplyBoard={(board) => {
-            hydrateBoard(board);
-            setSyncMessage("All changes saved.");
-          }}
-        />
       </div>
+
+      <ChatSidebar visible={isAiOpen} onClose={() => setIsAiOpen(false)} />
     </main>
   );
 }

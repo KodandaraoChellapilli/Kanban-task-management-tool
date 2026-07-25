@@ -67,14 +67,21 @@ textarea {
   gap: 1rem;
 }
 
+.page-header-actions {
+  display: flex;
+  gap: 0.75rem;
+}
+
 .workspace-layout {
   display: grid;
-  gap: 1rem;
-  grid-template-columns: 1fr 360px;
+  gap: 1.5rem;
+  grid-template-columns: 1fr;
+  width: 100%;
 }
 
 .board-shell {
   min-width: 0;
+  overflow-x: auto;
 }
 
 .eyebrow {
@@ -328,9 +335,28 @@ textarea {
   flex-direction: column;
   gap: 0.75rem;
   max-height: calc(100vh - 10rem);
+  min-width: 0;
   padding: 0.9rem;
-  position: sticky;
-  top: 1rem;
+}
+
+.ai-drawer {
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
+  position: fixed;
+  right: 2rem;
+  top: 2.5rem;
+  width: min(420px, calc(100vw - 3rem));
+  z-index: 20;
+}
+
+.ai-drawer-header {
+  align-items: flex-start;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.ai-close-button {
+  align-self: flex-start;
 }
 
 .ai-sidebar-copy {

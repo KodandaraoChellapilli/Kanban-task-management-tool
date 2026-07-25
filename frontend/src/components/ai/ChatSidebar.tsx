@@ -1,7 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import type { BoardState } from "@/lib/kanban/types";
+import { useState } from "react";
 
 type ChatMessage = {
   role: "user" | "assistant";
@@ -10,36 +9,20 @@ type ChatMessage = {
 
 type AiBoardResponse = {
   response: string;
-  proposedBoardUpdate: BoardState | null;
-};
-
-type ApplyResponse = {
-  ok: boolean;
-  board: BoardState;
+  insights?: Record<string, string> | null;
 };
 
 type ChatSidebarProps = {
-  onApplyBoard: (board: BoardState) => void;
+  visible: boolean;
+  onClose: () => void;
 };
 
-export function ChatSidebar({ onApplyBoard }: ChatSidebarProps) {
+export function ChatSidebar({ visible, onClose }: ChatSidebarProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [isSending, setIsSending] = useState(false);
-  const [isApplying, setIsApplying] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const [proposedBoardUpdate, setProposedBoardUpdate] = useState<BoardState | null>(null);
-  const [showPreview, setShowPreview] = useState(false);
-
-  const previewStats = useMemo(() => {
-    if (!proposedBoardUpdate) {
-      return null;
-    }
-    return {
-      columns: proposedBoardUpdate.columnOrder.length,
-      cards: Object.keys(proposedBoardUpdate.cards).length,
-    };
-  }, [proposedBoardUpdate]);
+  const [insights, setInsights] = useState<Record<string, string> | null>(null);
 
   async function handleSend() {
     const question = input.trim();
@@ -71,8 +54,7 @@ export function ChatSidebar({ onApplyBoard }: ChatSidebarProps) {
 
       const data = (await response.json()) as AiBoardResponse;
       setMessages((current) => [...current, { role: "assistant", content: data.response }]);
-      setProposedBoardUpdate(data.proposedBoardUpdate ?? null);
-      setShowPreview(Boolean(data.proposedBoardUpdate));
+      setInsights(data.insights ?? null);
     } catch {
       setErrorMessage("AI request failed.");
     } finally {
@@ -80,47 +62,28 @@ export function ChatSidebar({ onApplyBoard }: ChatSidebarProps) {
     }
   }
 
-  async function handleApply() {
-    if (!proposedBoardUpdate || isApplying) {
-      return;
-    }
 
-    setIsApplying(true);
-    setErrorMessage("");
-    try {
-      const response = await fetch("/api/ai/board/apply", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ boardUpdate: proposedBoardUpdate }),
-      });
-      if (!response.ok) {
-        setErrorMessage("Unable to apply AI update.");
-        return;
-      }
-      const data = (await response.json()) as ApplyResponse;
-      if (!data.ok) {
-        setErrorMessage("Unable to apply AI update.");
-        return;
-      }
-      onApplyBoard(data.board);
-      setProposedBoardUpdate(null);
-      setShowPreview(false);
-    } catch {
-      setErrorMessage("Unable to apply AI update.");
-    } finally {
-      setIsApplying(false);
-    }
+  if (!visible) {
+    return null;
   }
 
   return (
-    <aside className="ai-sidebar">
-      <h2>AI Assistant</h2>
-      <p className="ai-sidebar-copy">Ask AI to create, edit, or move cards.</p>
+    <aside className="ai-sidebar ai-drawer">
+      <div className="ai-drawer-header">
+        <div>
+          <h2>AI Insights</h2>
+          <p className="ai-sidebar-copy">
+            Ask AI questions about the board and see read-only insights. AI will not modify cards, columns, or board state.
+          </p>
+        </div>
+        <button className="ghost-action ai-close-button" type="button" onClick={onClose}>
+          Close
+        </button>
+      </div>
 
       <div className="ai-messages">
         {messages.length === 0 ? (
-          <p className="ai-empty">No messages yet.</p>
+          <p className="ai-empty">Ask a question like “What should I work on next?”</p>
         ) : (
           messages.map((message, index) => (
             <div key={`${message.role}-${index}`} className={`ai-message ai-message-${message.role}`}>
@@ -134,7 +97,7 @@ export function ChatSidebar({ onApplyBoard }: ChatSidebarProps) {
         <textarea
           value={input}
           onChange={(event) => setInput(event.target.value)}
-          placeholder="Ask AI to update the board..."
+          placeholder="Ask AI about board status..."
           rows={3}
           disabled={isSending}
         />
@@ -143,25 +106,16 @@ export function ChatSidebar({ onApplyBoard }: ChatSidebarProps) {
         </button>
       </div>
 
-      {proposedBoardUpdate ? (
-        <section className="ai-preview">
-          <p className="ai-preview-title">Suggested board update ready</p>
-          {previewStats ? (
-            <p className="ai-preview-meta">
-              {previewStats.columns} columns, {previewStats.cards} cards
-            </p>
-          ) : null}
-          <div className="ai-preview-actions">
-            <button className="ghost-action" type="button" onClick={() => setShowPreview((prev) => !prev)}>
-              {showPreview ? "Hide preview" : "Preview update"}
-            </button>
-            <button className="primary-action" type="button" onClick={handleApply} disabled={isApplying}>
-              {isApplying ? "Applying..." : "Apply suggested update"}
-            </button>
-          </div>
-          {showPreview ? (
-            <pre className="ai-preview-json">{JSON.stringify(proposedBoardUpdate, null, 2)}</pre>
-          ) : null}
+      {insights ? (
+        <section className="ai-insights">
+          <h3>AI Insights</h3>
+          <ul>
+            {Object.entries(insights).map(([key, value]) => (
+              <li key={key} className="ai-insight-item">
+                <strong>{key.replace(/([A-Z])/g, " $1").trim()}:</strong> {value}
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
 

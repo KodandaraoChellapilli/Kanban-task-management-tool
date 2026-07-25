@@ -72,11 +72,7 @@ class AiBoardRequestPayload(BaseModel):
 
 class AiStructuredOutput(BaseModel):
     response: str
-    boardUpdate: BoardPayload | None = None
-
-
-class AiBoardApplyPayload(BaseModel):
-    boardUpdate: BoardPayload
+    insights: dict[str, str] | None = None
 
 
 def is_authenticated(request: Request) -> bool:
@@ -290,9 +286,9 @@ def ai_board(request: Request, payload: AiBoardRequestPayload) -> JSONResponse:
     system_prompt = (
         "You are a project management assistant. "
         "Return ONLY valid JSON with this exact shape: "
-        '{"response":"string","boardUpdate":null|{"columnOrder":[],"columns":{},"cards":{}}}. '
-        "If no board change is needed, set boardUpdate to null. "
-        "When providing boardUpdate, it must be a complete board state."
+        '{"response":"string","insights":{}}'
+        " Do not modify the board. Do not return board updates or board state changes. "
+        "Use the currentBoard only to analyze status, risk, workload, and summaries."
     )
 
     user_payload = {
@@ -317,44 +313,24 @@ def ai_board(request: Request, payload: AiBoardRequestPayload) -> JSONResponse:
     except json.JSONDecodeError:
         return JSONResponse({"error": "Model returned non-JSON structured output"}, status_code=502)
 
+    if "boardUpdate" in parsed:
+        return JSONResponse(
+            {"error": "AI response must not include board updates. The assistant is read-only."},
+            status_code=400,
+        )
+
     try:
         structured = AiStructuredOutput.model_validate(parsed)
     except Exception as error:
         return JSONResponse({"error": f"Structured output validation failed: {error}"}, status_code=502)
 
-    proposed_update: dict[str, Any] | None = None
-    if structured.boardUpdate is not None:
-        validation_error = validate_board_payload(structured.boardUpdate)
-        if validation_error:
-            return JSONResponse({"error": f"Rejected board update: {validation_error}"}, status_code=400)
-        proposed_update = structured.boardUpdate.model_dump()
-
-    next_board = get_board_for_username(VALID_USERNAME)
     return JSONResponse(
         {
             "model": response_data.get("model", OPENROUTER_MODEL),
             "response": structured.response,
-            "proposedBoardUpdate": proposed_update,
-            "board": next_board,
+            "insights": structured.insights,
         }
     )
-
-
-@app.post("/api/ai/board/apply")
-def ai_board_apply(request: Request, payload: AiBoardApplyPayload) -> JSONResponse:
-    if not is_authenticated(request):
-        return JSONResponse({"error": "Unauthorized"}, status_code=401)
-
-    validation_error = validate_board_payload(payload.boardUpdate)
-    if validation_error:
-        return JSONResponse({"error": f"Rejected board update: {validation_error}"}, status_code=400)
-
-    saved = save_board_for_username(VALID_USERNAME, payload.boardUpdate.model_dump())
-    if not saved:
-        return JSONResponse({"error": "Board not found"}, status_code=404)
-
-    board = get_board_for_username(VALID_USERNAME)
-    return JSONResponse({"ok": True, "board": board})
 
 
 @app.get("/")

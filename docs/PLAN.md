@@ -98,29 +98,29 @@ Tests
 
 Success criteria: `POST /api/ai/test` returns expected model output shape; a simple "2+2" prompt returns expected result when connected to a real key.
 
-Part 9: Structured AI + Kanban Updates
+Part 9: Structured AI Read-Only Insights
 
-- [x] Define a Structured Output schema (response + optional kanban update JSON) and document it in `docs/ai-schema.md`.
+- [x] Define a Structured Output schema (response + optional insights object) and document it in `docs/ai-schema.md`.
 - [x] Implement AI wrapper that sends board JSON, question, and conversation history and validates the Structured Output.
-- [x] Apply updates from validated Structured Outputs to the database via transactional API endpoints.
+- [x] Ensure the AI endpoint never applies board updates or modifies the database.
 
 Tests
 
 - Unit: Structured Output parsing and validation.
 - Integration: mocked AI responses that include valid and invalid structured payloads; verify safe handling.
 
-Success criteria: Valid Structured Outputs produce DB updates and appropriate user-visible changes; invalid outputs are rejected and logged.
+Success criteria: The AI endpoint returns only read-only analysis and insights; any attempt to return board updates is rejected.
 
 Part 10: AI Sidebar UI
 
 - [x] Implement a chat sidebar component in the frontend that sends messages to the backend AI endpoint and renders responses.
-- [x] Provide an explicit UI affordance to preview and apply suggested Kanban updates.
+- [x] Ensure the sidebar displays only read-only insights and does not offer any board update or apply actions.
 
 Tests
 
-- E2E: Playwright script that opens the sidebar, sends a request, and confirms the UI updates when a Structured Output is applied.
+- E2E: Playwright script that opens the sidebar, sends a request, and confirms the UI displays read-only AI insights.
 
-Success criteria: Sidebar communicates with backend and can apply validated Kanban updates.
+Success criteria: Sidebar communicates with backend and only renders read-only analysis; no board updates are applied.
 
 Deployment & CI
 

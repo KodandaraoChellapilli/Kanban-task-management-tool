@@ -5,41 +5,19 @@ The backend endpoint `POST /api/ai/board` expects the model to return strict JSO
 ```json
 {
   "response": "string",
-  "boardUpdate": null
-}
-```
-
-`boardUpdate` can be either `null` or a full board snapshot:
-
-```json
-{
-  "response": "Moved a card to Done.",
-  "boardUpdate": {
-    "columnOrder": ["backlog", "ready", "inProgress", "review", "done"],
-    "columns": {
-      "backlog": { "id": "backlog", "title": "Backlog", "cardIds": [] },
-      "ready": { "id": "ready", "title": "Ready", "cardIds": ["card-1"] },
-      "inProgress": { "id": "inProgress", "title": "In Progress", "cardIds": [] },
-      "review": { "id": "review", "title": "Review", "cardIds": [] },
-      "done": { "id": "done", "title": "Done", "cardIds": ["card-2"] }
-    },
-    "cards": {
-      "card-1": { "id": "card-1", "title": "Task A", "details": "..." },
-      "card-2": { "id": "card-2", "title": "Task B", "details": "..." }
-    }
+  "insights": {
+    "summary": "...",
+    "risk": "..."
   }
 }
 ```
 
+The AI assistant is read-only. It uses the current board only to analyze status, identify risks, and generate summaries. It must not propose any direct board modifications.
+
 Validation rules enforced by backend:
-- `columnOrder` cannot be empty and cannot contain duplicates.
-- `columnOrder` and `columns` keys must match exactly.
-- Every card must appear in exactly one column card list.
-- Column titles and card titles cannot be empty.
-- Card and column `id` fields must match their dictionary keys.
+- The response must be valid JSON.
+- The response must not include a `boardUpdate` field.
+- `response` must be a non-empty string.
+- `insights` must be an object or omitted.
 
-If validation fails, update payload is rejected and the board is not changed.
-
-Apply flow:
-- `POST /api/ai/board` returns `proposedBoardUpdate` (or `null`) and does not mutate board state.
-- `POST /api/ai/board/apply` accepts `{ "boardUpdate": <full_board_state> }` and applies it transactionally.
+The AI endpoint returns only analysis and suggestions. It does not modify board state.
