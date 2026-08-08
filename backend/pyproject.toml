@@ -7,3 +7,12 @@ dependencies = [
   "fastapi",
   "uvicorn[standard]",
 ]
+
+[project.optional-dependencies]
+test = [
+  "pytest",
+  "httpx",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]

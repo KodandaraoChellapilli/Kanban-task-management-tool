@@ -2,19 +2,29 @@
 
 import { FormEvent, useState } from "react";
 
+type Mode = "signIn" | "createAccount";
+
 export default function LoginPage() {
+  const [mode, setMode] = useState<Mode>("signIn");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+
+  function switchMode(nextMode: Mode) {
+    setMode(nextMode);
+    setErrorMessage("");
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setIsSubmitting(true);
     setErrorMessage("");
 
+    const endpoint = mode === "signIn" ? "/api/login" : "/api/register";
+
     try {
-      const response = await fetch("/api/login", {
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -22,7 +32,10 @@ export default function LoginPage() {
       });
 
       if (!response.ok) {
-        setErrorMessage("Sign-in failed. Use user / password.");
+        const body = await response.json().catch(() => null);
+        setErrorMessage(
+          body?.error ?? (mode === "signIn" ? "Sign-in failed. Check your username and password." : "Could not create account."),
+        );
         return;
       }
 
@@ -34,12 +47,16 @@ export default function LoginPage() {
     }
   }
 
+  const isSignIn = mode === "signIn";
+
   return (
     <main className="auth-page">
       <section className="auth-card">
-        <p className="eyebrow">Project Management MVP</p>
-        <h1>Sign in</h1>
-        <p className="auth-copy">Use the MVP credentials to open your Kanban board.</p>
+        <p className="eyebrow">Project Management</p>
+        <h1>{isSignIn ? "Sign in" : "Create account"}</h1>
+        <p className="auth-copy">
+          {isSignIn ? "Sign in to open your Kanban boards." : "Choose a username and password to get started."}
+        </p>
 
         <form className="auth-form" onSubmit={handleSubmit}>
           <label htmlFor="username">Username</label>
@@ -58,16 +75,21 @@ export default function LoginPage() {
             type="password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            autoComplete="current-password"
+            autoComplete={isSignIn ? "current-password" : "new-password"}
+            minLength={isSignIn ? undefined : 8}
             required
           />
 
           {errorMessage ? <p className="auth-error">{errorMessage}</p> : null}
 
           <button className="primary-action" type="submit" disabled={isSubmitting}>
-            {isSubmitting ? "Signing in..." : "Sign in"}
+            {isSubmitting ? "Please wait..." : isSignIn ? "Sign in" : "Create account"}
           </button>
         </form>
+
+        <button className="ghost-action" type="button" onClick={() => switchMode(isSignIn ? "createAccount" : "signIn")}>
+          {isSignIn ? "Need an account? Create one" : "Already have an account? Sign in"}
+        </button>
       </section>
     </main>
   );

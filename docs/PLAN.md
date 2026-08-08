@@ -122,6 +122,78 @@ Tests
 
 Success criteria: Sidebar communicates with backend and only renders read-only analysis; no board updates are applied.
 
+Scope expansion (approved by user, 2026-08-06)
+
+Parts 1–10 above delivered the original single-user, single-board MVP. The user has since
+approved expanding scope to a multi-user, multi-board project management application.
+Parts 11–14 below are the active checklist for that work. Update this checklist as each
+substep lands; keep `AGENTS.md` and `CLAUDE.md` in sync with the real architecture as it
+changes, not just at the end.
+
+Part 11: Real User Accounts
+
+- [x] Add a `users` table to SQLite (`id`, `username` unique, `password_hash`, `created_at`).
+- [x] Hash passwords with a per-user random salt (stdlib `hashlib.pbkdf2_hmac`); never store plaintext.
+- [x] Add `POST /api/register` (username + password); reject duplicate usernames with a clear error.
+- [x] Update `POST /api/login` to verify against stored user records instead of hardcoded credentials.
+- [x] Update session handling so the session cookie maps to a user id, not a fixed username.
+- [x] Seed a default `user` / `password` account on first startup for local dev continuity.
+- [x] Add a "Create account" form/link on the frontend login page.
+
+Tests
+
+- [x] Unit: password hashing round-trip, duplicate-username rejection, login success/failure for seeded and newly registered users (`backend/tests/test_security.py`, `test_auth.py`, `test_db.py`).
+- [x] Integration: register → login → `GET /api/me` reflects the new user (`backend/tests/test_auth.py`).
+
+Success criteria: multiple distinct users can register and log in independently; sessions are isolated per user; no plaintext passwords are ever stored or logged. Met — see `test_sessions_are_isolated_per_user` and `test_a_second_users_board_is_independent_and_inaccessible_to_the_first`.
+
+Note: implementing this surfaced a latent schema bug — `board_columns`/`cards` keyed on a bare
+`id` TEXT primary key, which collides the moment a second user's board seeds the same
+`"backlog"/"ready"/...` column ids. Fixed by keying both tables on `(board_id, id)` instead;
+covered by `test_two_users_get_independent_boards_with_shared_column_ids`. Also fixed
+`backend/pyproject.toml` package discovery (`[tool.setuptools.packages.find]`), which broke
+`pip install -e "backend[test]"` as soon as the gitignored `backend/data/` directory existed.
+
+Part 12: Multiple Boards per User
+
+- [ ] Add a `boards` table (`id`, `user_id` FK, `name`, `board_json`, `created_at`, `updated_at`), replacing the single JSON blob keyed by username.
+- [ ] Add endpoints: `GET /api/boards` (list owned boards), `POST /api/boards` (create), `GET /api/boards/{board_id}`, `POST /api/boards/{board_id}` (update), `DELETE /api/boards/{board_id}`.
+- [ ] Enforce ownership on every board endpoint — a user can only read/write their own boards (403/404 for others).
+- [ ] Migrate existing single-board users so their current board becomes their first board under the new model.
+- [ ] Frontend: board switcher UI (list, create, rename, delete) and state/routing to track the active board.
+
+Tests
+
+- Unit: board CRUD DB functions, ownership checks.
+- Integration: a second user's attempt to read/write another user's board is rejected.
+- E2E: create a second board, switch between boards, reload, and confirm each board kept its own independent state.
+
+Success criteria: a signed-in user can create and manage multiple independent boards; board data never leaks across users.
+
+Part 13: Card Metadata & Board Productivity Features
+
+- [ ] Extend the card schema with optional `dueDate`, `priority` (`low` / `medium` / `high`), and `assignee` (free text) fields.
+- [ ] Update the reducer and card forms (create/edit) to read and write the new fields.
+- [ ] Add a client-side search/filter bar on the board (by text, priority, due date range).
+- [ ] Surface priority/due date on the card face (e.g. a priority tag, due date text) without introducing new app-wide color variables.
+
+Tests
+
+- Unit: reducer changes for the new fields; filter/search pure functions.
+- E2E: add a card with metadata, filter the board, and confirm the visible set narrows correctly.
+
+Success criteria: cards carry optional metadata; search/filter narrows visible cards client-side without mutating board state.
+
+Part 14: Testing, Coverage & CI Hardening
+
+- [ ] Add backend unit tests for every new router/DB function introduced in Parts 11–13.
+- [ ] Add frontend unit tests for every reducer/lib change introduced in Parts 11–13.
+- [ ] Extend the Playwright E2E suite for registration, multi-board flows, and card metadata/filtering.
+- [ ] Re-run `npm run test:unit -- --coverage` and confirm the 80% gate still holds after the new code.
+- [ ] Stand up the CI job described in "Deployment & CI" below if not already present.
+
+Success criteria: overall coverage remains ≥80%; all new business logic has direct unit test coverage; the full E2E suite passes locally.
+
 Deployment & CI
 
 - [ ] Add CI job to run linters, type checks, unit tests with coverage, and Playwright tests (optional on PRs).

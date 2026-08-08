@@ -2,6 +2,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from .security import hash_password
+
 DB_PATH = Path(__file__).resolve().parents[1] / "data" / "app.db"
 
 DEFAULT_COLUMNS = [
@@ -20,12 +22,39 @@ DEFAULT_CARDS = [
     ("card-5", "done", "MVP scope freeze", "Exclude archive, filters, persistence, and user management.", 0),
 ]
 
+SEED_USERNAME = "user"
+SEED_PASSWORD = "password"
+
 
 def _connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(DB_PATH)
     connection.row_factory = sqlite3.Row
     return connection
+
+
+def _create_default_board(cursor: sqlite3.Cursor, user_id: int, *, board_name: str, include_demo_cards: bool) -> None:
+    cursor.execute("INSERT INTO boards (user_id, name) VALUES (?, ?)", (user_id, board_name))
+    board_id = cursor.lastrowid
+
+    for column_id, title, position in DEFAULT_COLUMNS:
+        cursor.execute(
+            """
+            INSERT INTO board_columns (id, board_id, title, position)
+            VALUES (?, ?, ?, ?)
+            """,
+            (column_id, board_id, title, position),
+        )
+
+    if include_demo_cards:
+        for card_id, column_id, title, details, position in DEFAULT_CARDS:
+            cursor.execute(
+                """
+                INSERT INTO cards (id, board_id, column_id, title, details, position)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (card_id, board_id, column_id, title, details, position),
+            )
 
 
 def initialize_database() -> None:
@@ -36,7 +65,9 @@ def initialize_database() -> None:
             """
             CREATE TABLE IF NOT EXISTS users (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
-              username TEXT NOT NULL UNIQUE
+              username TEXT NOT NULL UNIQUE,
+              password_hash TEXT NOT NULL,
+              created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
             )
             """
         )
@@ -50,13 +81,19 @@ def initialize_database() -> None:
             )
             """
         )
+        # Column/card ids are chosen by the frontend (fixed slugs like "backlog",
+        # or "card-<uuid>") and are only unique within a single board, so both
+        # tables key on (board_id, id) rather than a bare id column. A bare id
+        # PK would collide the instant a second user's board seeded the same
+        # "backlog"/"ready"/... column ids.
         cursor.execute(
             """
             CREATE TABLE IF NOT EXISTS board_columns (
-              id TEXT PRIMARY KEY,
+              id TEXT NOT NULL,
               board_id INTEGER NOT NULL,
               title TEXT NOT NULL,
               position INTEGER NOT NULL,
+              PRIMARY KEY (board_id, id),
               FOREIGN KEY (board_id) REFERENCES boards (id)
             )
             """
@@ -64,54 +101,68 @@ def initialize_database() -> None:
         cursor.execute(
             """
             CREATE TABLE IF NOT EXISTS cards (
-              id TEXT PRIMARY KEY,
+              id TEXT NOT NULL,
               board_id INTEGER NOT NULL,
               column_id TEXT NOT NULL,
               title TEXT NOT NULL,
               details TEXT NOT NULL,
               position INTEGER NOT NULL,
-              FOREIGN KEY (board_id) REFERENCES boards (id),
-              FOREIGN KEY (column_id) REFERENCES board_columns (id)
+              PRIMARY KEY (board_id, id),
+              FOREIGN KEY (board_id) REFERENCES boards (id)
             )
             """
         )
 
-        cursor.execute("INSERT OR IGNORE INTO users (username) VALUES (?)", ("user",))
-        cursor.execute("SELECT id FROM users WHERE username = ?", ("user",))
-        user_row = cursor.fetchone()
-        if user_row is None:
-            connection.commit()
-            return
-
-        user_id = user_row["id"]
-        cursor.execute("INSERT OR IGNORE INTO boards (user_id, name) VALUES (?, ?)", (user_id, "Main Board"))
-        cursor.execute("SELECT id FROM boards WHERE user_id = ?", (user_id,))
-        board_row = cursor.fetchone()
-        if board_row is None:
-            connection.commit()
-            return
-
-        board_id = board_row["id"]
-
-        for column_id, title, position in DEFAULT_COLUMNS:
+        cursor.execute("SELECT id FROM users WHERE username = ?", (SEED_USERNAME,))
+        if cursor.fetchone() is None:
             cursor.execute(
-                """
-                INSERT OR IGNORE INTO board_columns (id, board_id, title, position)
-                VALUES (?, ?, ?, ?)
-                """,
-                (column_id, board_id, title, position),
+                "INSERT INTO users (username, password_hash) VALUES (?, ?)",
+                (SEED_USERNAME, hash_password(SEED_PASSWORD)),
             )
-
-        for card_id, column_id, title, details, position in DEFAULT_CARDS:
-            cursor.execute(
-                """
-                INSERT OR IGNORE INTO cards (id, board_id, column_id, title, details, position)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (card_id, board_id, column_id, title, details, position),
-            )
+            seed_user_id = cursor.lastrowid
+            _create_default_board(cursor, seed_user_id, board_name="Main Board", include_demo_cards=True)
 
         connection.commit()
+
+
+def get_user_by_username(username: str) -> dict[str, Any] | None:
+    with _connect() as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT id, username, password_hash FROM users WHERE username = ?",
+            (username,),
+        )
+        row = cursor.fetchone()
+    if row is None:
+        return None
+    return {"id": row["id"], "username": row["username"], "password_hash": row["password_hash"]}
+
+
+def get_username_by_id(user_id: int) -> str | None:
+    with _connect() as connection:
+        cursor = connection.cursor()
+        cursor.execute("SELECT username FROM users WHERE id = ?", (user_id,))
+        row = cursor.fetchone()
+    return row["username"] if row is not None else None
+
+
+def create_user(username: str, password_hash: str) -> int | None:
+    """Create a user with a default board. Returns the new user id, or None
+    if the username is already taken."""
+    with _connect() as connection:
+        cursor = connection.cursor()
+        try:
+            cursor.execute(
+                "INSERT INTO users (username, password_hash) VALUES (?, ?)",
+                (username, password_hash),
+            )
+        except sqlite3.IntegrityError:
+            return None
+
+        user_id = cursor.lastrowid
+        _create_default_board(cursor, user_id, board_name="Main Board", include_demo_cards=False)
+        connection.commit()
+        return user_id
 
 
 def get_board_for_username(username: str) -> dict[str, Any] | None:
