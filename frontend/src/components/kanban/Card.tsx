@@ -2,6 +2,7 @@
 
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { GripIcon, TrashIcon } from "./icons";
 import type { Card as KanbanCard } from "@/lib/kanban/types";
 
 type CardProps = {
@@ -34,14 +35,18 @@ export function Card({ card, columnId, index, onDelete }: CardProps) {
       <div className="kanban-card-header">
         <h3>{card.title}</h3>
         <div className="card-actions">
-          <span className="drag-pill">Drag</span>
+          <span className="drag-handle" title="Drag to move">
+            <GripIcon />
+          </span>
           <button
             type="button"
-            className="delete-card-button"
+            className="icon-button delete-action"
+            title="Delete card"
+            aria-label="Delete"
             onPointerDown={(event) => event.stopPropagation()}
             onClick={() => onDelete(columnId, card.id)}
           >
-            Delete
+            <TrashIcon />
           </button>
         </div>
       </div>

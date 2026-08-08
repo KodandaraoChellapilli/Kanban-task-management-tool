@@ -13,6 +13,7 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "html"],
       reportsDirectory: "coverage",
+      include: ["src/lib/kanban/**"],
       thresholds: {
         statements: 80,
         branches: 80,

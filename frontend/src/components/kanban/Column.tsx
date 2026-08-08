@@ -6,6 +6,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { Card } from "./Card";
 import { NewCardForm } from "./NewCardForm";
+import { PencilIcon } from "./icons";
 import type { Card as KanbanCard, Column as KanbanColumn } from "@/lib/kanban/types";
 
 type ColumnProps = {
@@ -48,11 +49,13 @@ export function Column({ column, cards, onRename, onAddCard, onDeleteCard }: Col
             <h2 data-testid={`column-title-${column.id}`}>{column.title}</h2>
             <button
               type="button"
-              className="ghost-action"
+              className="icon-button"
+              title="Rename column"
+              aria-label="Rename column"
               data-testid={`rename-column-${column.id}`}
               onClick={() => setIsEditingTitle(true)}
             >
-              Rename
+              <PencilIcon />
             </button>
           </>
         )}
