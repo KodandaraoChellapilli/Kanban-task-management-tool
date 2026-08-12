@@ -4,7 +4,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from ..config import OPENROUTER_MODEL
-from ..db import get_board_for_username
+from ..db import get_board
 from ..openrouter_client import extract_openrouter_content, request_openrouter_messages
 from ..schemas import AiBoardRequestPayload, AiStructuredOutput, AiTestPayload
 from ..session import get_authenticated_username, is_authenticated
@@ -47,7 +47,7 @@ def ai_board(request: Request, payload: AiBoardRequestPayload) -> JSONResponse:
     if not question:
         return JSONResponse({"error": "Question cannot be empty"}, status_code=400)
 
-    board = get_board_for_username(username)
+    board = get_board(username, payload.boardId)
     if board is None:
         return JSONResponse({"error": "Board not found"}, status_code=404)
 

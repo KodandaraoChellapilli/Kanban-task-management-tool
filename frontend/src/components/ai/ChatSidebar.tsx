@@ -13,11 +13,12 @@ type AiBoardResponse = {
 };
 
 type ChatSidebarProps = {
+  boardId: number;
   visible: boolean;
   onClose: () => void;
 };
 
-export function ChatSidebar({ visible, onClose }: ChatSidebarProps) {
+export function ChatSidebar({ boardId, visible, onClose }: ChatSidebarProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -42,6 +43,7 @@ export function ChatSidebar({ visible, onClose }: ChatSidebarProps) {
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          boardId,
           question,
           history: nextMessages.slice(0, -1),
         }),

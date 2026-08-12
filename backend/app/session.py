@@ -38,9 +38,3 @@ def get_authenticated_username(request: Request) -> str | None:
     if user_id is None:
         return None
     return get_username_by_id(user_id)
-
-
-def resolve_authorized_username(request: Request, user_id: str) -> str | None:
-    if user_id != "me":
-        return None
-    return get_authenticated_username(request)

@@ -29,6 +29,14 @@ class BoardPayload(BaseModel):
     cards: dict[str, BoardCardPayload]
 
 
+class BoardCreatePayload(BaseModel):
+    name: str
+
+
+class BoardRenamePayload(BaseModel):
+    name: str
+
+
 class AiTestPayload(BaseModel):
     prompt: str
 
@@ -39,6 +47,7 @@ class AiChatMessagePayload(BaseModel):
 
 
 class AiBoardRequestPayload(BaseModel):
+    boardId: int
     question: str
     history: list[AiChatMessagePayload] = Field(default_factory=list)
 

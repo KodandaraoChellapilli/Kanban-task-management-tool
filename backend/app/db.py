@@ -24,6 +24,7 @@ DEFAULT_CARDS = [
 
 SEED_USERNAME = "user"
 SEED_PASSWORD = "password"
+DEFAULT_BOARD_NAME = "Main Board"
 
 
 def _connect() -> sqlite3.Connection:
@@ -33,9 +34,19 @@ def _connect() -> sqlite3.Connection:
     return connection
 
 
-def _create_default_board(cursor: sqlite3.Cursor, user_id: int, *, board_name: str, include_demo_cards: bool) -> None:
-    cursor.execute("INSERT INTO boards (user_id, name) VALUES (?, ?)", (user_id, board_name))
-    board_id = cursor.lastrowid
+def _create_board_row(cursor: sqlite3.Cursor, user_id: int, name: str) -> int:
+    cursor.execute(
+        """
+        INSERT INTO boards (user_id, name, created_at, updated_at)
+        VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        """,
+        (user_id, name),
+    )
+    return cursor.lastrowid
+
+
+def _create_default_board(cursor: sqlite3.Cursor, user_id: int, *, board_name: str, include_demo_cards: bool) -> int:
+    board_id = _create_board_row(cursor, user_id, board_name)
 
     for column_id, title, position in DEFAULT_COLUMNS:
         cursor.execute(
@@ -56,6 +67,39 @@ def _create_default_board(cursor: sqlite3.Cursor, user_id: int, *, board_name: s
                 (card_id, board_id, column_id, title, details, position),
             )
 
+    return board_id
+
+
+def _migrate_boards_table_if_needed(cursor: sqlite3.Cursor) -> None:
+    """Upgrade a pre-Part-12 `boards` table (one row per user, UNIQUE(user_id),
+    no timestamps) to the multi-board schema in place, preserving board ids so
+    `board_columns`/`cards` foreign keys keep pointing at the right rows."""
+    cursor.execute("PRAGMA table_info(boards)")
+    columns = {row["name"] for row in cursor.fetchall()}
+    if not columns or "created_at" in columns:
+        return
+
+    cursor.execute("ALTER TABLE boards RENAME TO boards_pre_v12")
+    cursor.execute(
+        """
+        CREATE TABLE boards (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL,
+          name TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+          updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+          FOREIGN KEY (user_id) REFERENCES users (id)
+        )
+        """
+    )
+    cursor.execute(
+        """
+        INSERT INTO boards (id, user_id, name, created_at, updated_at)
+        SELECT id, user_id, name, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM boards_pre_v12
+        """
+    )
+    cursor.execute("DROP TABLE boards_pre_v12")
+
 
 def initialize_database() -> None:
     with _connect() as connection:
@@ -75,16 +119,19 @@ def initialize_database() -> None:
             """
             CREATE TABLE IF NOT EXISTS boards (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
-              user_id INTEGER NOT NULL UNIQUE,
+              user_id INTEGER NOT NULL,
               name TEXT NOT NULL,
+              created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+              updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
               FOREIGN KEY (user_id) REFERENCES users (id)
             )
             """
         )
+        _migrate_boards_table_if_needed(cursor)
         # Column/card ids are chosen by the frontend (fixed slugs like "backlog",
         # or "card-<uuid>") and are only unique within a single board, so both
         # tables key on (board_id, id) rather than a bare id column. A bare id
-        # PK would collide the instant a second user's board seeded the same
+        # PK would collide the instant a second board seeded the same
         # "backlog"/"ready"/... column ids.
         cursor.execute(
             """
@@ -120,7 +167,7 @@ def initialize_database() -> None:
                 (SEED_USERNAME, hash_password(SEED_PASSWORD)),
             )
             seed_user_id = cursor.lastrowid
-            _create_default_board(cursor, seed_user_id, board_name="Main Board", include_demo_cards=True)
+            _create_default_board(cursor, seed_user_id, board_name=DEFAULT_BOARD_NAME, include_demo_cards=True)
 
         connection.commit()
 
@@ -160,28 +207,117 @@ def create_user(username: str, password_hash: str) -> int | None:
             return None
 
         user_id = cursor.lastrowid
-        _create_default_board(cursor, user_id, board_name="Main Board", include_demo_cards=False)
+        _create_default_board(cursor, user_id, board_name=DEFAULT_BOARD_NAME, include_demo_cards=False)
         connection.commit()
         return user_id
 
 
-def get_board_for_username(username: str) -> dict[str, Any] | None:
+def _row_to_board_summary(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+    }
+
+
+def _find_owned_board_id(cursor: sqlite3.Cursor, username: str, board_id: int) -> int | None:
+    cursor.execute(
+        """
+        SELECT b.id AS board_id
+        FROM users u
+        JOIN boards b ON b.user_id = u.id
+        WHERE u.username = ? AND b.id = ?
+        """,
+        (username, board_id),
+    )
+    row = cursor.fetchone()
+    return row["board_id"] if row is not None else None
+
+
+def list_boards_for_username(username: str) -> list[dict[str, Any]] | None:
+    """Returns board metadata for every board owned by the user, oldest
+    first, or None if the user does not exist."""
     with _connect() as connection:
         cursor = connection.cursor()
+        cursor.execute("SELECT id FROM users WHERE username = ?", (username,))
+        if cursor.fetchone() is None:
+            return None
+
         cursor.execute(
             """
-            SELECT b.id AS board_id
-            FROM users u
-            JOIN boards b ON b.user_id = u.id
+            SELECT b.id, b.name, b.created_at, b.updated_at
+            FROM boards b
+            JOIN users u ON u.id = b.user_id
             WHERE u.username = ?
+            ORDER BY b.created_at ASC, b.id ASC
             """,
             (username,),
         )
-        board_row = cursor.fetchone()
-        if board_row is None:
+        rows = cursor.fetchall()
+    return [_row_to_board_summary(row) for row in rows]
+
+
+def create_board(username: str, name: str) -> dict[str, Any] | None:
+    """Creates a new, empty board (default columns, no cards) for the user.
+    Returns board metadata, or None if the user does not exist."""
+    with _connect() as connection:
+        cursor = connection.cursor()
+        cursor.execute("SELECT id FROM users WHERE username = ?", (username,))
+        user_row = cursor.fetchone()
+        if user_row is None:
             return None
 
-        board_id = board_row["board_id"]
+        board_id = _create_default_board(cursor, user_row["id"], board_name=name, include_demo_cards=False)
+        cursor.execute("SELECT id, name, created_at, updated_at FROM boards WHERE id = ?", (board_id,))
+        board_row = cursor.fetchone()
+        connection.commit()
+    return _row_to_board_summary(board_row)
+
+
+def rename_board(username: str, board_id: int, name: str) -> dict[str, Any] | None:
+    """Ownership-checked rename. Returns updated board metadata, or None if
+    the board doesn't exist or isn't owned by this user."""
+    with _connect() as connection:
+        cursor = connection.cursor()
+        owned_board_id = _find_owned_board_id(cursor, username, board_id)
+        if owned_board_id is None:
+            return None
+
+        cursor.execute(
+            "UPDATE boards SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (name, owned_board_id),
+        )
+        cursor.execute("SELECT id, name, created_at, updated_at FROM boards WHERE id = ?", (owned_board_id,))
+        board_row = cursor.fetchone()
+        connection.commit()
+    return _row_to_board_summary(board_row)
+
+
+def delete_board(username: str, board_id: int) -> bool:
+    """Ownership-checked delete, cascading to the board's columns and cards.
+    Returns True if a board was deleted."""
+    with _connect() as connection:
+        cursor = connection.cursor()
+        owned_board_id = _find_owned_board_id(cursor, username, board_id)
+        if owned_board_id is None:
+            return False
+
+        cursor.execute("BEGIN")
+        cursor.execute("DELETE FROM cards WHERE board_id = ?", (owned_board_id,))
+        cursor.execute("DELETE FROM board_columns WHERE board_id = ?", (owned_board_id,))
+        cursor.execute("DELETE FROM boards WHERE id = ?", (owned_board_id,))
+        connection.commit()
+    return True
+
+
+def get_board(username: str, board_id: int) -> dict[str, Any] | None:
+    """Ownership-checked fetch of a board's column/card content."""
+    with _connect() as connection:
+        cursor = connection.cursor()
+        owned_board_id = _find_owned_board_id(cursor, username, board_id)
+        if owned_board_id is None:
+            return None
 
         cursor.execute(
             """
@@ -190,7 +326,7 @@ def get_board_for_username(username: str) -> dict[str, Any] | None:
             WHERE board_id = ?
             ORDER BY position ASC
             """,
-            (board_id,),
+            (owned_board_id,),
         )
         column_rows = cursor.fetchall()
 
@@ -201,7 +337,7 @@ def get_board_for_username(username: str) -> dict[str, Any] | None:
             WHERE board_id = ?
             ORDER BY position ASC
             """,
-            (board_id,),
+            (owned_board_id,),
         )
         card_rows = cursor.fetchall()
 
@@ -235,31 +371,22 @@ def get_board_for_username(username: str) -> dict[str, Any] | None:
     }
 
 
-def save_board_for_username(username: str, board: dict[str, Any]) -> bool:
+def save_board(username: str, board_id: int, board: dict[str, Any]) -> bool:
+    """Ownership-checked overwrite of a board's column/card content."""
     with _connect() as connection:
         cursor = connection.cursor()
-        cursor.execute(
-            """
-            SELECT b.id AS board_id
-            FROM users u
-            JOIN boards b ON b.user_id = u.id
-            WHERE u.username = ?
-            """,
-            (username,),
-        )
-        board_row = cursor.fetchone()
-        if board_row is None:
+        owned_board_id = _find_owned_board_id(cursor, username, board_id)
+        if owned_board_id is None:
             return False
 
-        board_id = board_row["board_id"]
         column_order: list[str] = board["columnOrder"]
         columns: dict[str, dict[str, Any]] = board["columns"]
         cards: dict[str, dict[str, str]] = board["cards"]
 
         cursor.execute("BEGIN")
         try:
-            cursor.execute("DELETE FROM cards WHERE board_id = ?", (board_id,))
-            cursor.execute("DELETE FROM board_columns WHERE board_id = ?", (board_id,))
+            cursor.execute("DELETE FROM cards WHERE board_id = ?", (owned_board_id,))
+            cursor.execute("DELETE FROM board_columns WHERE board_id = ?", (owned_board_id,))
 
             for position, column_id in enumerate(column_order):
                 column = columns[column_id]
@@ -268,7 +395,7 @@ def save_board_for_username(username: str, board: dict[str, Any]) -> bool:
                     INSERT INTO board_columns (id, board_id, title, position)
                     VALUES (?, ?, ?, ?)
                     """,
-                    (column_id, board_id, column["title"], position),
+                    (column_id, owned_board_id, column["title"], position),
                 )
 
             for column_id in column_order:
@@ -280,9 +407,13 @@ def save_board_for_username(username: str, board: dict[str, Any]) -> bool:
                         INSERT INTO cards (id, board_id, column_id, title, details, position)
                         VALUES (?, ?, ?, ?, ?, ?)
                         """,
-                        (card_id, board_id, column_id, card["title"], card["details"], position),
+                        (card_id, owned_board_id, column_id, card["title"], card["details"], position),
                     )
 
+            cursor.execute(
+                "UPDATE boards SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (owned_board_id,),
+            )
             connection.commit()
             return True
         except sqlite3.Error:

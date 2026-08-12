@@ -64,10 +64,23 @@ async function resetBoard(request: APIRequestContext) {
   });
   expect(loginResponse.ok()).toBeTruthy();
 
-  const saveResponse = await request.post("/api/board/me", {
+  const boardsResponse = await request.get("/api/boards");
+  expect(boardsResponse.ok()).toBeTruthy();
+  const boards = await boardsResponse.json();
+  const mainBoardId = boards[0].id;
+
+  // Delete every board except the seeded "Main Board" so each test starts
+  // from a known, single-board state.
+  for (const board of boards.slice(1)) {
+    await request.delete(`/api/boards/${board.id}`);
+  }
+
+  const saveResponse = await request.post(`/api/boards/${mainBoardId}`, {
     data: baselineBoard,
   });
   expect(saveResponse.ok()).toBeTruthy();
+
+  return mainBoardId;
 }
 
 async function loginViaUi(page: Page) {
@@ -158,5 +171,53 @@ test("ai insights are read-only and show board analysis", async ({ page, request
   await expect(page.locator(".ai-insights").getByRole("heading", { name: "AI Insights" })).toBeVisible();
   await expect(page.getByText("Priority Recommendation:")).toBeVisible();
   await expect(page.getByText("Review the oldest task in the Review column first.")).toBeVisible();
+});
+
+test("multiple boards stay independent across switches and a reload", async ({ page, request }) => {
+  await resetBoard(request);
+  await loginViaUi(page);
+
+  await expect(page.locator(".board-tab")).toHaveCount(1);
+  await expect(page.getByText("Design board shell")).toBeVisible();
+
+  await page.getByTestId("new-board-button").click();
+  await page.locator(".new-board-form input").fill("Marketing");
+  await page.locator(".new-board-form").getByRole("button", { name: "Save" }).click();
+
+  await expect(page.locator(".board-tab")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Marketing", exact: true })).toBeVisible();
+  // The newly created board becomes active and starts empty.
+  await expect(page.getByText("Design board shell")).toHaveCount(0);
+
+  const backlogColumn = page.getByTestId("column-backlog");
+  await backlogColumn.getByTestId("add-card-backlog").click();
+  await backlogColumn.locator("[data-testid='new-card-form-backlog'] input").fill("Marketing task");
+  await backlogColumn.locator("[data-testid='new-card-form-backlog'] textarea").fill("Plan the launch.");
+  await backlogColumn.locator("[data-testid='new-card-form-backlog']").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Marketing task")).toBeVisible();
+
+  await page.getByRole("button", { name: "Main Board", exact: true }).click();
+  await expect(page.getByText("Design board shell")).toBeVisible();
+  await expect(page.getByText("Marketing task")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Marketing", exact: true }).click();
+  await expect(page.getByText("Marketing task")).toBeVisible();
+  await expect(page.getByText("Design board shell")).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.locator(".board-tab")).toHaveCount(2);
+  await page.getByRole("button", { name: "Marketing", exact: true }).click();
+  await expect(page.getByText("Marketing task")).toBeVisible();
+
+  const marketingTab = page.locator(".board-tab", { hasText: "Marketing" });
+  await marketingTab.getByLabel("Rename Marketing").click();
+  await marketingTab.locator(".rename-form input").fill("Growth");
+  await marketingTab.locator(".rename-form").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: "Growth", exact: true })).toBeVisible();
+
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.locator(".board-tab", { hasText: "Growth" }).getByLabel("Delete Growth").click();
+  await expect(page.locator(".board-tab")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Main Board", exact: true })).toBeVisible();
 });
 

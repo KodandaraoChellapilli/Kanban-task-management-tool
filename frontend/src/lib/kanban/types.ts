@@ -29,3 +29,10 @@ export type AddCardPayload = {
   title: string;
   details: string;
 };
+
+export type BoardSummary = {
+  id: number;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+};

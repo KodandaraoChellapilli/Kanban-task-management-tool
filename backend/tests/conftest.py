@@ -19,3 +19,9 @@ def login(client: TestClient, username: str = "user", password: str = "password"
 
 def register(client: TestClient, username: str, password: str):
     return client.post("/api/register", json={"username": username, "password": password})
+
+
+def default_board_id(client: TestClient) -> int:
+    """Returns the id of the signed-in user's first (auto-created) board."""
+    boards = client.get("/api/boards").json()
+    return boards[0]["id"]

@@ -3,9 +3,10 @@
 import dynamic from "next/dynamic";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { ChatSidebar } from "@/components/ai/ChatSidebar";
+import { BoardSwitcher } from "@/components/kanban/BoardSwitcher";
 import { type BoardAction, boardReducer } from "@/lib/kanban/reducer";
 import { createInitialBoardState } from "@/lib/kanban/seed";
-import type { BoardState } from "@/lib/kanban/types";
+import type { BoardState, BoardSummary } from "@/lib/kanban/types";
 
 const Board = dynamic(() => import("@/components/kanban/Board").then((mod) => mod.Board), {
   ssr: false,
@@ -17,7 +18,10 @@ function buildCardId() {
 
 export default function Home() {
   const [authState, setAuthState] = useState<"loading" | "authorized" | "unauthorized">("loading");
-  const [boardState, setBoardState] = useState<"loading" | "ready">("loading");
+  const [boardsState, setBoardsState] = useState<"loading" | "ready">("loading");
+  const [loadedBoardId, setLoadedBoardId] = useState<number | null>(null);
+  const [boards, setBoards] = useState<BoardSummary[]>([]);
+  const [activeBoardId, setActiveBoardId] = useState<number | null>(null);
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [syncMessage, setSyncMessage] = useState("Loading saved board...");
   const [state, dispatch] = useReducer(boardReducer, undefined, createInitialBoardState);
@@ -64,9 +68,9 @@ export default function Home() {
 
     let mounted = true;
 
-    async function loadBoard() {
+    async function loadBoards() {
       try {
-        const response = await fetch("/api/board/me", { credentials: "include" });
+        const response = await fetch("/api/boards", { credentials: "include" });
         if (!mounted) {
           return;
         }
@@ -76,33 +80,71 @@ export default function Home() {
             globalThis.location.assign("/login");
             return;
           }
-          setBoardState("ready");
-          setSyncMessage("Loaded local board. Unable to load saved board.");
+          setBoardsState("ready");
+          setSyncMessage("Unable to load your boards.");
           return;
         }
 
-        const board = (await response.json()) as BoardState;
-        dispatch({ type: "hydrateBoard", payload: board });
-        setBoardState("ready");
-        setSyncMessage("All changes saved.");
+        const boardList = (await response.json()) as BoardSummary[];
+        setBoards(boardList);
+        setActiveBoardId(boardList.length > 0 ? boardList[0].id : null);
+        setBoardsState("ready");
       } catch {
         if (!mounted) {
           return;
         }
-        setBoardState("ready");
-        setSyncMessage("Loaded local board. Unable to load saved board.");
+        setBoardsState("ready");
+        setSyncMessage("Unable to load your boards.");
       }
     }
 
-    void loadBoard();
+    void loadBoards();
     return () => {
       mounted = false;
     };
   }, [authState]);
 
-  async function persistBoard(nextState: BoardState) {
+  useEffect(() => {
+    if (activeBoardId === null) {
+      return;
+    }
+
+    let mounted = true;
+
+    async function loadBoardContent() {
+      try {
+        const response = await fetch(`/api/boards/${activeBoardId}`, { credentials: "include" });
+        if (!mounted) {
+          return;
+        }
+        if (!response.ok) {
+          setLoadedBoardId(activeBoardId);
+          setSyncMessage("Unable to load this board.");
+          return;
+        }
+
+        const board = (await response.json()) as BoardState;
+        hydrateBoard(board);
+        setLoadedBoardId(activeBoardId);
+        setSyncMessage("All changes saved.");
+      } catch {
+        if (!mounted) {
+          return;
+        }
+        setLoadedBoardId(activeBoardId);
+        setSyncMessage("Unable to load this board.");
+      }
+    }
+
+    void loadBoardContent();
+    return () => {
+      mounted = false;
+    };
+  }, [activeBoardId]);
+
+  async function persistBoard(boardId: number, nextState: BoardState) {
     try {
-      const response = await fetch("/api/board/me", {
+      const response = await fetch(`/api/boards/${boardId}`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -124,6 +166,9 @@ export default function Home() {
   }
 
   function applyBoardAction(action: BoardAction) {
+    if (activeBoardId === null) {
+      return;
+    }
     const currentState = stateRef.current;
     const nextState = boardReducer(currentState, action);
     if (nextState === currentState) {
@@ -132,7 +177,7 @@ export default function Home() {
 
     hydrateBoard(nextState);
     setSyncMessage("Saving changes...");
-    void persistBoard(nextState);
+    void persistBoard(activeBoardId, nextState);
   }
 
   async function handleLogout() {
@@ -140,11 +185,61 @@ export default function Home() {
     globalThis.location.assign("/login");
   }
 
-  if (authState === "loading" || boardState === "loading") {
+  async function handleCreateBoard(name: string) {
+    const response = await fetch("/api/boards", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    if (!response.ok) {
+      setSyncMessage("Unable to create board.");
+      return;
+    }
+    const created = (await response.json()) as BoardSummary;
+    setBoards((current) => [...current, created]);
+    setActiveBoardId(created.id);
+  }
+
+  async function handleRenameBoard(boardId: number, name: string) {
+    const response = await fetch(`/api/boards/${boardId}`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    if (!response.ok) {
+      setSyncMessage("Unable to rename board.");
+      return;
+    }
+    const updated = (await response.json()) as BoardSummary;
+    setBoards((current) => current.map((board) => (board.id === boardId ? updated : board)));
+  }
+
+  async function handleDeleteBoard(boardId: number) {
+    const response = await fetch(`/api/boards/${boardId}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+    if (!response.ok) {
+      setSyncMessage("Unable to delete board.");
+      return;
+    }
+
+    setBoards((current) => {
+      const remaining = current.filter((board) => board.id !== boardId);
+      if (activeBoardId === boardId) {
+        setActiveBoardId(remaining.length > 0 ? remaining[0].id : null);
+      }
+      return remaining;
+    });
+  }
+
+  if (authState === "loading" || boardsState === "loading") {
     return (
       <main className="auth-page">
         <section className="auth-card">
-          <h1>Loading board...</h1>
+          <h1>Loading your boards...</h1>
         </section>
       </main>
     );
@@ -157,13 +252,20 @@ export default function Home() {
     <main className="kanban-page">
       <header className="page-header">
         <div>
-          <p className="eyebrow">Single board</p>
+          <p className="eyebrow">
+            {boards.length} board{boards.length === 1 ? "" : "s"}
+          </p>
           <h1>Kanban Project</h1>
           <p>Simple project tracking with beautiful defaults and fast card movement.</p>
           <p className="sync-status">{syncMessage}</p>
         </div>
         <div className="page-header-actions">
-          <button className="ghost-action" type="button" onClick={() => setIsAiOpen(true)}>
+          <button
+            className="ghost-action"
+            type="button"
+            onClick={() => setIsAiOpen(true)}
+            disabled={activeBoardId === null}
+          >
             AI Insights
           </button>
           <button className="ghost-action" type="button" onClick={handleLogout}>
@@ -172,35 +274,52 @@ export default function Home() {
         </div>
       </header>
 
+      <BoardSwitcher
+        boards={boards}
+        activeBoardId={activeBoardId}
+        onSelect={setActiveBoardId}
+        onCreate={handleCreateBoard}
+        onRename={handleRenameBoard}
+        onDelete={handleDeleteBoard}
+      />
+
       <div className="workspace-layout">
         <section className="board-shell">
-          <Board
-            state={state}
-            onRenameColumn={(columnId, title) => {
-              applyBoardAction({ type: "renameColumn", payload: { columnId, title } });
-            }}
-            onAddCard={(columnId, title, details) => {
-              applyBoardAction({
-                type: "addCard",
-                payload: {
-                  columnId,
-                  title,
-                  details,
-                  cardId: buildCardId(),
-                },
-              });
-            }}
-            onDeleteCard={(columnId, cardId) => {
-              applyBoardAction({ type: "deleteCard", payload: { columnId, cardId } });
-            }}
-            onMoveCard={(payload) => {
-              applyBoardAction({ type: "moveCard", payload });
-            }}
-          />
+          {activeBoardId === null ? (
+            <p className="empty-column">Create a board to get started.</p>
+          ) : loadedBoardId !== activeBoardId ? (
+            <p className="empty-column">Loading board...</p>
+          ) : (
+            <Board
+              state={state}
+              onRenameColumn={(columnId, title) => {
+                applyBoardAction({ type: "renameColumn", payload: { columnId, title } });
+              }}
+              onAddCard={(columnId, title, details) => {
+                applyBoardAction({
+                  type: "addCard",
+                  payload: {
+                    columnId,
+                    title,
+                    details,
+                    cardId: buildCardId(),
+                  },
+                });
+              }}
+              onDeleteCard={(columnId, cardId) => {
+                applyBoardAction({ type: "deleteCard", payload: { columnId, cardId } });
+              }}
+              onMoveCard={(payload) => {
+                applyBoardAction({ type: "moveCard", payload });
+              }}
+            />
+          )}
         </section>
       </div>
 
-      <ChatSidebar visible={isAiOpen} onClose={() => setIsAiOpen(false)} />
+      {activeBoardId !== null ? (
+        <ChatSidebar key={activeBoardId} boardId={activeBoardId} visible={isAiOpen} onClose={() => setIsAiOpen(false)} />
+      ) : null}
     </main>
   );
 }

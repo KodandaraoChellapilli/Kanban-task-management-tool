@@ -84,6 +84,70 @@ textarea {
   overflow-x: auto;
 }
 
+.board-switcher {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.board-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+}
+
+.board-tab {
+  align-items: center;
+  background: var(--card-surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  display: flex;
+  gap: 0.15rem;
+  padding: 0.2rem 0.3rem 0.2rem 0.9rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.board-tab.is-active {
+  border-color: var(--blue-primary);
+  box-shadow: 0 4px 12px rgba(32, 157, 215, 0.18);
+}
+
+.board-tab-name {
+  background: none;
+  border: none;
+  color: var(--dark-navy);
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.25rem 0;
+}
+
+.board-tab.is-active .board-tab-name {
+  color: var(--blue-primary);
+}
+
+.board-tab-actions {
+  display: flex;
+  gap: 0.1rem;
+}
+
+.board-tab-actions .icon-button {
+  border: none;
+  height: 1.6rem;
+  width: 1.6rem;
+}
+
+.new-board-form {
+  align-items: center;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.new-board-form input {
+  max-width: 14rem;
+}
+
 .eyebrow {
   color: var(--purple-secondary);
   font-size: 0.85rem;
@@ -142,7 +206,8 @@ textarea {
 
 .rename-form input,
 .new-card-form input,
-.new-card-form textarea {
+.new-card-form textarea,
+.new-board-form input {
   background: #fff;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -154,7 +219,8 @@ textarea {
 
 .rename-form input:focus,
 .new-card-form input:focus,
-.new-card-form textarea:focus {
+.new-card-form textarea:focus,
+.new-board-form input:focus {
   border-color: var(--blue-primary);
 }
 
